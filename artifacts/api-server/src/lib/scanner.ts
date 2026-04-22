@@ -5,7 +5,11 @@ import {
   pageAll,
   configuredTenantId,
   safeGraphCall,
+  clearGraphErrors,
+  getRecentGraphErrors,
 } from "./graph.js";
+
+export { getRecentGraphErrors };
 import {
   demoTenant,
   demoUsers,
@@ -95,11 +99,13 @@ function buildDemoResult(): ScanResult {
 
 async function runLiveScan(): Promise<ScanResult> {
   const client = getGraphClient();
+  clearGraphErrors();
   scanStatus.progress = 5;
 
   const orgRes = await safeGraphCall(
     () => client.api("/organization").get() as Promise<{ value: Array<{ id: string; displayName: string; verifiedDomains: Array<{ name: string; isDefault: boolean }> }> }>,
     { value: [] },
+    "organization",
   );
   const org = orgRes.data.value[0];
   const tenant: TenantInfo = {
@@ -122,7 +128,7 @@ async function runLiveScan(): Promise<ScanResult> {
       userType: string;
       signInActivity?: { lastSignInDateTime?: string };
     }>(client, "/users?$select=id,displayName,userPrincipalName,accountEnabled,userType,signInActivity&$top=999", 2000);
-  }, [] as Array<{ id: string; displayName: string; userPrincipalName: string; accountEnabled: boolean; userType: string; signInActivity?: { lastSignInDateTime?: string } }>);
+  }, [] as Array<{ id: string; displayName: string; userPrincipalName: string; accountEnabled: boolean; userType: string; signInActivity?: { lastSignInDateTime?: string } }>, "users");
 
   // MFA / auth methods registration details
   const regRes = await safeGraphCall(async () => {
@@ -131,7 +137,7 @@ async function runLiveScan(): Promise<ScanResult> {
       "/reports/authenticationMethods/userRegistrationDetails?$top=999",
       2000,
     );
-  }, [] as Array<{ id: string; userPrincipalName: string; isMfaRegistered: boolean; isMfaCapable: boolean }>);
+  }, [] as Array<{ id: string; userPrincipalName: string; isMfaRegistered: boolean; isMfaCapable: boolean }>, "userRegistrationDetails");
   const mfaByUpn = new Map(regRes.data.map(r => [r.userPrincipalName?.toLowerCase(), r.isMfaRegistered]));
   scanStatus.progress = 30;
 
@@ -139,12 +145,14 @@ async function runLiveScan(): Promise<ScanResult> {
   const rolesRes = await safeGraphCall(
     () => client.api("/directoryRoles").get() as Promise<{ value: Array<{ id: string; displayName: string }> }>,
     { value: [] },
+    "directoryRoles",
   );
   const roleAssignments: RoleAssignment[] = [];
   for (const role of rolesRes.data.value) {
     const members = await safeGraphCall(
       () => client.api(`/directoryRoles/${role.id}/members`).get() as Promise<{ value: Array<{ id: string; displayName: string; userPrincipalName?: string; "@odata.type": string }> }>,
       { value: [] },
+      `roleMembers:${role.displayName}`,
     );
     for (const m of members.data.value) {
       const upn = m.userPrincipalName?.toLowerCase();
@@ -166,6 +174,7 @@ async function runLiveScan(): Promise<ScanResult> {
   const caRes = await safeGraphCall(
     () => client.api("/identity/conditionalAccess/policies").get() as Promise<{ value: Array<any> }>,
     { value: [] },
+    "conditionalAccessPolicies",
   );
   const caPolicies: ConditionalAccessPolicy[] = caRes.data.value.map((p: any) => {
     const requiresMfa = p.grantControls?.builtInControls?.includes("mfa") ?? false;
@@ -191,6 +200,7 @@ async function runLiveScan(): Promise<ScanResult> {
   const riskyRes = await safeGraphCall(
     () => client.api("/identityProtection/riskyUsers").get() as Promise<{ value: Array<any> }>,
     { value: [] },
+    "riskyUsers",
   );
   const riskyUsers: RiskyUser[] = riskyRes.data.value.map((u: any) => ({
     id: u.id,
@@ -230,7 +240,7 @@ async function runLiveScan(): Promise<ScanResult> {
       "/applications?$select=id,displayName,appId,passwordCredentials,requiredResourceAccess&$top=999",
       500,
     );
-  }, [] as any[]);
+  }, [] as any[], "applications");
   const dangerousPermIds = new Set([
     "19dbc75e-c2e2-444c-a770-ec69d8559fc7", // Directory.ReadWrite.All
     "741f803b-c850-494e-b5df-cde7c675a1ca", // User.ReadWrite.All
@@ -260,6 +270,7 @@ async function runLiveScan(): Promise<ScanResult> {
   const ssRes = await safeGraphCall(
     () => client.api("/security/secureScores?$top=30").get() as Promise<{ value: Array<{ createdDateTime: string; currentScore: number; maxScore: number; averageComparativeScores?: Array<{ averageScore: number }> }> }>,
     { value: [] },
+    "secureScores",
   );
   const ssList = (ssRes.data.value || []).slice().sort((a, b) => new Date(a.createdDateTime).getTime() - new Date(b.createdDateTime).getTime());
   const latestSs = ssList[ssList.length - 1];
@@ -277,10 +288,12 @@ async function runLiveScan(): Promise<ScanResult> {
   const sharingRes = await safeGraphCall(
     () => client.api("/admin/sharepoint/settings").get() as Promise<{ sharingCapability?: string; sharingDomainRestrictionMode?: string; defaultSharingLinkType?: string; isUnmanagedSyncAppForTenantRestricted?: boolean }>,
     {},
+    "sharepointSettings",
   );
   const sitesRes = await safeGraphCall(
     () => client.api("/sites?search=*&$top=50").get() as Promise<{ value: Array<{ id: string; displayName: string; webUrl: string }> }>,
     { value: [] },
+    "sharepointSites",
   );
   const cap = sharingRes.data.sharingCapability || "Unknown";
   const sharePoint: SharePointSharing = {
@@ -306,7 +319,7 @@ async function runLiveScan(): Promise<ScanResult> {
       "/deviceManagement/managedDevices?$top=999",
       1000,
     );
-  }, [] as any[]);
+  }, [] as any[], "intuneDevices");
   const devices: IntuneDevice[] = devicesRes.data.map(d => ({
     id: d.id,
     deviceName: d.deviceName,

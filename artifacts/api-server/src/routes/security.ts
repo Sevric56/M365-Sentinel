@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { ensureScan, getScanStatus, runScan, getLastScan } from "../lib/scanner.js";
+import { ensureScan, getScanStatus, runScan, getLastScan, getRecentGraphErrors } from "../lib/scanner.js";
 import { hasCredentials } from "../lib/graph.js";
 import { groupByCategory } from "../lib/demoData.js";
 
@@ -17,6 +17,14 @@ router.post("/scan", async (_req, res) => {
 
 router.get("/scan", (_req, res) => {
   res.json(getScanStatus());
+});
+
+router.get("/diagnostics", (_req, res) => {
+  res.json({
+    hasCredentials: hasCredentials,
+    scan: getScanStatus(),
+    graphErrors: getRecentGraphErrors(),
+  });
 });
 
 router.get("/summary", async (_req, res) => {

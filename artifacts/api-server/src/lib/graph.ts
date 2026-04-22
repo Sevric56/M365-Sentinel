@@ -38,15 +38,43 @@ export function getGraphClient(): Client {
   return cached;
 }
 
+export interface GraphCallError {
+  label: string;
+  message: string;
+  statusCode?: number;
+  code?: string;
+}
+
+const lastErrors: GraphCallError[] = [];
+
+export function getRecentGraphErrors(): GraphCallError[] {
+  return lastErrors.slice();
+}
+
+export function clearGraphErrors() {
+  lastErrors.length = 0;
+}
+
 export async function safeGraphCall<T>(
   fn: () => Promise<T>,
   fallback: T,
+  label = "graph",
 ): Promise<{ ok: boolean; data: T; error?: string }> {
   try {
     const data = await fn();
     return { ok: true, data };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const anyErr = err as { message?: string; statusCode?: number; code?: string; body?: string };
+    const message = anyErr?.message || String(err);
+    const entry: GraphCallError = {
+      label,
+      message: message.slice(0, 300),
+      statusCode: anyErr?.statusCode,
+      code: anyErr?.code,
+    };
+    lastErrors.push(entry);
+    // eslint-disable-next-line no-console
+    console.error(`[graph:${label}] ${entry.statusCode ?? ""} ${entry.code ?? ""} ${entry.message}`);
     return { ok: false, data: fallback, error: message };
   }
 }
