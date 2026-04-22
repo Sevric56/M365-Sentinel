@@ -1,36 +1,486 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Microsoft 365 tenant security posture analyzer API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: tenant
+  - name: scan
+  - name: findings
+  - name: entra
+  - name: sharepoint
+  - name: intune
+  - name: m365
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
           content:
             application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+
+  /tenant:
+    get:
+      operationId: getTenantInfo
+      tags: [tenant]
+      summary: Tenant info and connection status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantInfo" }
+
+  /scan:
+    post:
+      operationId: triggerScan
+      tags: [scan]
+      summary: Run a fresh security scan against the tenant
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScanStatus" }
+    get:
+      operationId: getScanStatus
+      tags: [scan]
+      summary: Get the status and timestamp of the latest scan
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScanStatus" }
+
+  /summary:
+    get:
+      operationId: getSecuritySummary
+      tags: [findings]
+      summary: Aggregate posture summary (severity counts, secure score, key KPIs)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecuritySummary" }
+
+  /findings:
+    get:
+      operationId: listFindings
+      tags: [findings]
+      summary: List all security findings across categories
+      parameters:
+        - in: query
+          name: severity
+          schema: { type: string, enum: [critical, high, medium, low, info] }
+        - in: query
+          name: category
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
               schema:
-                $ref: "#/components/schemas/HealthStatus"
+                type: array
+                items: { $ref: "#/components/schemas/Finding" }
+
+  /findings/by-category:
+    get:
+      operationId: getFindingsByCategory
+      tags: [findings]
+      summary: Findings grouped by category with counts
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CategoryGroup" }
+
+  /entra/users:
+    get:
+      operationId: listEntraUsers
+      tags: [entra]
+      summary: Users with security posture flags (MFA, stale, guest, blocked)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EntraUser" }
+
+  /entra/admins:
+    get:
+      operationId: listPrivilegedRoles
+      tags: [entra]
+      summary: Privileged role assignments (Global Admin, etc.)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RoleAssignment" }
+
+  /entra/conditional-access:
+    get:
+      operationId: listConditionalAccessPolicies
+      tags: [entra]
+      summary: Conditional Access policies and gaps
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ConditionalAccessPolicy" }
+
+  /entra/risky-users:
+    get:
+      operationId: listRiskyUsers
+      tags: [entra]
+      summary: Identity Protection risky users
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RiskyUser" }
+
+  /entra/applications:
+    get:
+      operationId: listApplications
+      tags: [entra]
+      summary: App registrations with risky permissions or expired secrets
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AppRegistration" }
+
+  /m365/secure-score:
+    get:
+      operationId: getSecureScore
+      tags: [m365]
+      summary: Microsoft Secure Score and history
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecureScore" }
+
+  /sharepoint/sharing:
+    get:
+      operationId: getSharePointSharing
+      tags: [sharepoint]
+      summary: Tenant-wide sharing configuration and exposed sites
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SharePointSharing" }
+
+  /intune/devices:
+    get:
+      operationId: listIntuneDevices
+      tags: [intune]
+      summary: Managed devices with compliance state
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/IntuneDevice" }
+
+  /intune/compliance:
+    get:
+      operationId: getIntuneCompliance
+      tags: [intune]
+      summary: Aggregated device compliance overview
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntuneCompliance" }
+
 components:
   schemas:
     HealthStatus:
       type: object
       properties:
-        status:
-          type: string
-      required:
-        - status
+        status: { type: string }
+      required: [status]
 
+    TenantInfo:
+      type: object
+      properties:
+        tenantId: { type: string }
+        displayName: { type: string }
+        defaultDomain: { type: string }
+        connected: { type: boolean }
+        mode: { type: string, enum: [live, demo] }
+        lastScanAt: { type: string, nullable: true }
+      required: [tenantId, displayName, defaultDomain, connected, mode]
+
+    ScanStatus:
+      type: object
+      properties:
+        state: { type: string, enum: [idle, running, complete, error] }
+        startedAt: { type: string, nullable: true }
+        finishedAt: { type: string, nullable: true }
+        durationMs: { type: integer, nullable: true }
+        message: { type: string, nullable: true }
+        progress: { type: integer }
+      required: [state, progress]
+
+    Severity:
+      type: string
+      enum: [critical, high, medium, low, info]
+
+    Finding:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        category: { type: string }
+        severity: { $ref: "#/components/schemas/Severity" }
+        affectedCount: { type: integer }
+        recommendation: { type: string }
+        reference: { type: string, nullable: true }
+        detectedAt: { type: string }
+      required: [id, title, description, category, severity, affectedCount, recommendation, detectedAt]
+
+    CategoryGroup:
+      type: object
+      properties:
+        category: { type: string }
+        critical: { type: integer }
+        high: { type: integer }
+        medium: { type: integer }
+        low: { type: integer }
+        total: { type: integer }
+      required: [category, critical, high, medium, low, total]
+
+    SecuritySummary:
+      type: object
+      properties:
+        secureScorePercent: { type: number }
+        secureScorePoints: { type: number }
+        secureScoreMax: { type: number }
+        totalFindings: { type: integer }
+        criticalCount: { type: integer }
+        highCount: { type: integer }
+        mediumCount: { type: integer }
+        lowCount: { type: integer }
+        usersTotal: { type: integer }
+        usersWithoutMfa: { type: integer }
+        guestUsers: { type: integer }
+        privilegedAdmins: { type: integer }
+        nonCompliantDevices: { type: integer }
+        externallySharedSites: { type: integer }
+        riskyUsers: { type: integer }
+        topCategories:
+          type: array
+          items: { $ref: "#/components/schemas/CategoryGroup" }
+        scoreTrend:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string }
+              score: { type: number }
+            required: [date, score]
+      required:
+        - secureScorePercent
+        - secureScorePoints
+        - secureScoreMax
+        - totalFindings
+        - criticalCount
+        - highCount
+        - mediumCount
+        - lowCount
+        - usersTotal
+        - usersWithoutMfa
+        - guestUsers
+        - privilegedAdmins
+        - nonCompliantDevices
+        - externallySharedSites
+        - riskyUsers
+        - topCategories
+        - scoreTrend
+
+    EntraUser:
+      type: object
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        userPrincipalName: { type: string }
+        accountEnabled: { type: boolean }
+        userType: { type: string }
+        mfaEnabled: { type: boolean }
+        lastSignInAt: { type: string, nullable: true }
+        isStale: { type: boolean }
+        isPrivileged: { type: boolean }
+        riskLevel: { type: string, enum: [none, low, medium, high] }
+      required: [id, displayName, userPrincipalName, accountEnabled, userType, mfaEnabled, isStale, isPrivileged, riskLevel]
+
+    RoleAssignment:
+      type: object
+      properties:
+        id: { type: string }
+        roleName: { type: string }
+        principalDisplayName: { type: string }
+        principalUpn: { type: string, nullable: true }
+        principalType: { type: string }
+        assignmentType: { type: string, enum: [permanent, eligible] }
+        mfaEnabled: { type: boolean }
+      required: [id, roleName, principalDisplayName, principalType, assignmentType, mfaEnabled]
+
+    ConditionalAccessPolicy:
+      type: object
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        state: { type: string, enum: [enabled, disabled, enabledForReportingButNotEnforced] }
+        appliesToAllUsers: { type: boolean }
+        requiresMfa: { type: boolean }
+        blocksLegacyAuth: { type: boolean }
+        gaps:
+          type: array
+          items: { type: string }
+      required: [id, displayName, state, appliesToAllUsers, requiresMfa, blocksLegacyAuth, gaps]
+
+    RiskyUser:
+      type: object
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        userPrincipalName: { type: string }
+        riskLevel: { type: string, enum: [low, medium, high, hidden, none] }
+        riskState: { type: string }
+        riskDetail: { type: string }
+        riskLastUpdatedAt: { type: string, nullable: true }
+      required: [id, displayName, userPrincipalName, riskLevel, riskState, riskDetail]
+
+    AppRegistration:
+      type: object
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        appId: { type: string }
+        hasExpiredSecret: { type: boolean }
+        hasHighPrivilegePermission: { type: boolean }
+        permissions:
+          type: array
+          items: { type: string }
+        secretExpiresAt: { type: string, nullable: true }
+      required: [id, displayName, appId, hasExpiredSecret, hasHighPrivilegePermission, permissions]
+
+    SecureScore:
+      type: object
+      properties:
+        currentScore: { type: number }
+        maxScore: { type: number }
+        percent: { type: number }
+        comparativeAverage: { type: number, nullable: true }
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string }
+              score: { type: number }
+            required: [date, score]
+        controls:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              category: { type: string }
+              implemented: { type: boolean }
+              score: { type: number }
+              maxScore: { type: number }
+            required: [name, category, implemented, score, maxScore]
+      required: [currentScore, maxScore, percent, history, controls]
+
+    SharePointSharing:
+      type: object
+      properties:
+        tenantSharingCapability: { type: string }
+        defaultSharingLinkType: { type: string }
+        anonymousLinksAllowed: { type: boolean }
+        externallySharedSitesCount: { type: integer }
+        sites:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              url: { type: string }
+              externalSharing: { type: string }
+              anonymousLinkCount: { type: integer }
+              externalUserCount: { type: integer }
+            required: [id, name, url, externalSharing, anonymousLinkCount, externalUserCount]
+      required: [tenantSharingCapability, defaultSharingLinkType, anonymousLinksAllowed, externallySharedSitesCount, sites]
+
+    IntuneDevice:
+      type: object
+      properties:
+        id: { type: string }
+        deviceName: { type: string }
+        userPrincipalName: { type: string, nullable: true }
+        operatingSystem: { type: string }
+        osVersion: { type: string }
+        complianceState: { type: string, enum: [compliant, noncompliant, unknown, error, inGracePeriod] }
+        lastSyncAt: { type: string, nullable: true }
+        encrypted: { type: boolean }
+        jailBroken: { type: boolean }
+      required: [id, deviceName, operatingSystem, osVersion, complianceState, encrypted, jailBroken]
+
+    IntuneCompliance:
+      type: object
+      properties:
+        totalDevices: { type: integer }
+        compliantDevices: { type: integer }
+        nonCompliantDevices: { type: integer }
+        unknownDevices: { type: integer }
+        byPlatform:
+          type: array
+          items:
+            type: object
+            properties:
+              platform: { type: string }
+              total: { type: integer }
+              compliant: { type: integer }
+              nonCompliant: { type: integer }
+            required: [platform, total, compliant, nonCompliant]
+      required: [totalDevices, compliantDevices, nonCompliantDevices, unknownDevices, byPlatform]

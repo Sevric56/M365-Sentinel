@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "M365 Shield"
+version = "1.0.0"
+id = "artifacts/m365-shield"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21955
+
+[services.development]
+run = "pnpm --filter @workspace/m365-shield run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/m365-shield", "run", "build" ]
+publicDir = "artifacts/m365-shield/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21955"
+BASE_PATH = "/"
